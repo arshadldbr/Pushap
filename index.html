@@ -60,11 +60,19 @@
   .checkbox-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; }
   .checkbox-row input { width: auto; margin-top: 3px; }
   .checkbox-row label { margin: 0; font-weight: 500; font-size: 12.5px; color: var(--muted); }
+  .radio-row { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; }
+  .radio-row input { width: auto; margin-top: 3px; }
+  .radio-row label { margin: 0; font-weight: 600; font-size: 13px; }
+  .radio-row .radio-sub { font-weight: 500; font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
   button.primary {
     width: 100%; margin-top: 18px; padding: 13px; border: none; border-radius: 12px;
     background: var(--accent); color: white; font-weight: 700; font-size: 14px; cursor: pointer;
   }
   button.primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary {
+    width: auto; margin-top: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px;
+    background: white; color: var(--text); font-weight: 600; font-size: 12px; cursor: pointer;
+  }
   #log {
     margin-top: 16px; max-height: 260px; overflow-y: auto;
     border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
@@ -78,6 +86,23 @@
   .log-info { color: var(--muted); }
   .hint { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .filelist { font-size: 11.5px; color: var(--muted); margin-top: 6px; max-height: 100px; overflow-y: auto; }
+  #preview {
+    margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+    font-size: 12.5px; display: none;
+  }
+  #preview.show { display: block; }
+  .pv-add { color: var(--success); }
+  .pv-upd { color: var(--accent); }
+  .pv-del { color: var(--error); }
+  .pv-same { color: var(--muted); }
+  .pv-skip { color: var(--warn); }
+  #preview ul { margin: 4px 0 8px; padding-left: 18px; }
+  #preview li { font-family: ui-monospace, monospace; font-size: 11.5px; }
+  pre.prompt {
+    white-space: pre-wrap; word-wrap: break-word; background: #f8fafc; border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 12px; font-size: 11.5px; font-family: ui-monospace, monospace;
+    max-height: 220px; overflow-y: auto;
+  }
   #brandingFooter {
     max-width: 560px; margin: 16px auto 0; text-align: center;
     font-size: 12px; color: var(--muted); line-height: 1.6;
@@ -93,6 +118,11 @@
   <label>GitHub Personal Access Token</label>
   <input type="password" id="token" placeholder="github_pat_..." autocomplete="off" />
   <p class="hint">Create a fine-grained token with "Contents: Read and write" permission, scoped only to your target repo.</p>
+  <div class="checkbox-row">
+    <input type="checkbox" id="saveToken" />
+    <label for="saveToken">Save token on this device (stored in this browser only — never sent anywhere except api.github.com)</label>
+  </div>
+  <button class="secondary" id="forgetTokenBtn" type="button">Forget saved token</button>
 
   <label>Repo Owner (username)</label>
   <input type="text" id="owner" placeholder="arshadldbr" autocapitalize="off" />
@@ -107,12 +137,14 @@
     <button class="tab-btn active" data-mode="zip">📦 Zip Upload</button>
     <button class="tab-btn" data-mode="files">📁 Files / Folder</button>
     <button class="tab-btn" data-mode="single">📄 Single File</button>
+    <button class="tab-btn" data-mode="paste">📋 Paste JSON</button>
   </div>
 
   <!-- ZIP MODE -->
   <div class="mode-section active" id="mode-zip">
     <label>Zip File</label>
     <input type="file" id="zipFile" accept=".zip" />
+    <p class="hint">Up to 5 MB per file inside the zip. Files larger than that are skipped — and if any file is skipped, nothing is deleted (see sync mode below).</p>
   </div>
 
   <!-- LOOSE FILES / FOLDER MODE -->
@@ -134,6 +166,34 @@
     <input type="text" id="filePath" placeholder="src/App.tsx" autocapitalize="off" />
     <label>File Content</label>
     <textarea id="fileContent" placeholder="Paste the new content here"></textarea>
+    <p class="hint">Single file uses the Contents API (max ~1 MB). For bigger files use Zip, Files or Paste JSON mode (up to 5 MB per file).</p>
+  </div>
+
+  <!-- PASTE JSON MODE -->
+  <div class="mode-section" id="mode-paste">
+    <label>Paste a JSON bundle from any AI bot</label>
+    <textarea id="pasteJson" placeholder='{"files":[{"path":"index.html","content":"..."}],"delete":[]}'></textarea>
+    <p class="hint">Format: {"files":[{"path":"...","content":"...","encoding":"utf8"}],"delete":["old-file.html"]}. Text files use "utf8" (or leave encoding out); images or binary files use "base64". Code fences (```json ...) are removed automatically — just paste the bot's whole answer.</p>
+    <label>Copy this prompt — send it to any bot</label>
+    <pre class="prompt" id="botPrompt"></pre>
+    <button class="secondary" id="copyPromptBtn" type="button">Copy this prompt</button>
+    <p class="hint">The prompt changes with the sync mode below: Full sync asks the bot for ALL files; Update only asks for just the changed files plus a "delete" list.</p>
+  </div>
+
+  <div id="syncModeRow">
+    <label>Sync mode</label>
+    <div class="radio-row">
+      <input type="radio" name="syncMode" id="modeUpdate" value="update" checked />
+      <label for="modeUpdate">Update only (safe)
+        <span class="radio-sub">Change just these files. Nothing is deleted — except paths you list in "delete". Best when a bot gives you only the changed files.</span>
+      </label>
+    </div>
+    <div class="radio-row">
+      <input type="radio" name="syncMode" id="modeFull" value="full" />
+      <label for="modeFull">Full sync — repo must match this bundle
+        <span class="radio-sub">Files from the last sync that are missing now will be deleted. Use only when the bundle has the COMPLETE file set.</span>
+      </label>
+    </div>
   </div>
 
   <div class="checkbox-row" id="stripLeadingRow">
@@ -141,16 +201,13 @@
     <label for="stripLeading">If all files are inside one folder, automatically strip its name (so files land directly in the repo root, as most people want)</label>
   </div>
 
-  <div class="checkbox-row" id="deleteExtraRow">
-    <input type="checkbox" id="deleteExtra" checked />
-    <label for="deleteExtra">Make the repo fully match this upload — remove old files no longer present (a confirmation will show before deleting)</label>
-  </div>
-
   <label>Commit Message</label>
   <input type="text" id="commitMessage" placeholder="Update via Repo Sync" />
 
   <button class="primary" id="pushBtn">Push to GitHub</button>
+  <button class="primary" id="confirmBtn" style="display:none">Confirm &amp; Push</button>
 
+  <div id="preview"></div>
   <div id="log"></div>
 </div>
 
@@ -173,305 +230,840 @@
   }
 </script>
 <script>
-  const tabBtns = document.querySelectorAll(".tab-btn");
-  const modeSections = {
-    zip: document.getElementById("mode-zip"),
-    files: document.getElementById("mode-files"),
-    single: document.getElementById("mode-single"),
-  };
-  const deleteExtraRow = document.getElementById("deleteExtraRow");
-  let currentMode = "zip";
+// ================= SYNC ENGINE START =================
+// Pure logic + fetch only — no DOM access. The Node test loads this block
+// directly (between the START/END markers) with a mocked fetch.
+// It implements manifest-based smart sync in ONE commit via the Git Data
+// API, ported from the GitHub Bridge worker.
 
-  function updateDeleteExtraVisibility() {
-    deleteExtraRow.style.display = currentMode === "single" ? "none" : "flex";
-    document.getElementById("stripLeadingRow").style.display = currentMode === "single" ? "none" : "flex";
+const MANIFEST_PATH = ".bridge/manifest.json";
+const MAX_DATA_API_BYTES = 5 * 1024 * 1024; // 5 MB per file (Git Data API path)
+const MAX_SYNC_FILES = 50;
+const MAX_SYNC_BYTES = 20 * 1024 * 1024; // 20 MB per bundle
+
+function b64ToBytes(b64) {
+  const s = atob(String(b64).replace(/\s/g, ""));
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+function bytesToB64(bytes) {
+  let s = "";
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
   }
+  return btoa(s);
+}
 
-  tabBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      tabBtns.forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      currentMode = btn.dataset.mode;
-      Object.entries(modeSections).forEach(([key, el]) => el.classList.toggle("active", key === currentMode));
-      updateDeleteExtraVisibility();
-    });
-  });
-  updateDeleteExtraVisibility();
+function utf8ToB64(str) {
+  return bytesToB64(new TextEncoder().encode(str));
+}
 
-  // Live preview of selected files in "Files / Folder" mode
-  const filePreview = document.getElementById("filePreview");
-  function refreshFilePreview() {
-    const folderFiles = document.getElementById("folderFiles").files;
-    const looseFiles = document.getElementById("looseFiles").files;
-    const names = [
-      ...Array.from(folderFiles).map((f) => f.webkitRelativePath || f.name),
-      ...Array.from(looseFiles).map((f) => f.name),
-    ];
-    filePreview.textContent = names.length ? `${names.length} files: ` + names.join(", ") : "";
+function b64ToUtf8(b64) {
+  return new TextDecoder("utf-8", { fatal: true }).decode(b64ToBytes(b64));
+}
+
+// Git blob SHA: sha1("blob <len>\0" + content). Tells changed files from
+// unchanged ones without downloading every file. Returns null when the
+// Web Crypto API is unavailable — callers then treat the file as changed
+// (safe: it gets re-uploaded, never wrongly skipped).
+async function gitBlobSha(bytes) {
+  try {
+    if (!crypto || !crypto.subtle) return null;
+    const head = new TextEncoder().encode("blob " + bytes.length + "\0");
+    const all = new Uint8Array(head.length + bytes.length);
+    all.set(head, 0);
+    all.set(bytes, head.length);
+    const d = await crypto.subtle.digest("SHA-1", all);
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch (e) {
+    return null;
   }
-  document.getElementById("folderFiles").addEventListener("change", refreshFilePreview);
-  document.getElementById("looseFiles").addEventListener("change", refreshFilePreview);
+}
 
-  const logDiv = document.getElementById("log");
-  function log(msg, type = "info") {
-    logDiv.classList.add("show");
-    const line = document.createElement("div");
-    line.className = "log-line log-" + type;
-    line.textContent = msg;
-    logDiv.appendChild(line);
-    logDiv.scrollTop = logDiv.scrollHeight;
-  }
-  function clearLog() {
-    logDiv.innerHTML = "";
-    logDiv.classList.remove("show");
-  }
+function encPath(p) {
+  return p.split("/").map(encodeURIComponent).join("/");
+}
 
-  function ghHeaders(token) {
-    return {
+// Reject dangerous paths. Hidden folders like .github are ALLOWED (workflows
+// live there); only .git, the manifest itself, and traversal are blocked.
+function checkPath(p) {
+  if (typeof p !== "string" || !p) return "Path is empty.";
+  if (p.length > 512) return "Path is too long: " + p;
+  if (p === MANIFEST_PATH) return "The manifest file " + MANIFEST_PATH + " is managed by Repo Sync — remove it from your bundle.";
+  if (p.startsWith("/") || p.startsWith("\\")) return "Path must be relative, not absolute: " + p;
+  if (p.includes("\\")) return "Use / (not \\) in paths: " + p;
+  if (/[\x00-\x1f\x7f]/.test(p)) return "Path has invalid characters: " + p;
+  const parts = p.split("/");
+  for (const seg of parts) {
+    if (!seg || seg === "." || seg === "..") return "Invalid path: " + p;
+    if (seg === ".git") return "Invalid path: " + p;
+  }
+  return null;
+}
+
+function ghErrorMessage(status, body) {
+  const m = body && body.message ? body.message : "";
+  if (status === 401) return "GitHub rejected the token. Check the token (Contents: Read and write, scoped to this repo).";
+  if (status === 403) return "GitHub refused this action. The token may lack Contents write permission, or the rate limit was hit. " + m;
+  if (status === 404) return "Repo, branch or file not found. Check the owner, repo and branch names, and that the token can see that repo.";
+  if (status === 422) return "GitHub could not do that: " + (m || "invalid request");
+  if (status === 409) return "GitHub conflict (maybe the repo changed just now). Try again. " + m;
+  return "GitHub error " + status + ": " + (m || "unknown error");
+}
+
+async function gh(token, method, path, body) {
+  const res = await fetch("https://api.github.com" + path, {
+    method,
+    headers: {
       Authorization: "Bearer " + token,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
-    };
-  }
-
-  async function getFileSha(owner, repo, branch, path, token) {
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURI(path)}?ref=${encodeURIComponent(branch)}`;
-    const res = await fetch(url, { headers: ghHeaders(token) });
-    if (res.status === 200) {
-      const data = await res.json();
-      return data.sha;
-    }
-    return null;
-  }
-
-  async function putFile(owner, repo, branch, path, base64Content, message, token, sha) {
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURI(path)}`;
-    const body = { message, content: base64Content, branch };
-    if (sha) body.sha = sha;
-    const res = await fetch(url, {
-      method: "PUT",
-      headers: { ...ghHeaders(token), "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
-    return data;
-  }
-
-  async function deleteFile(owner, repo, branch, path, message, token, sha) {
-    const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeURI(path)}`;
-    const res = await fetch(url, {
-      method: "DELETE",
-      headers: { ...ghHeaders(token), "Content-Type": "application/json" },
-      body: JSON.stringify({ message, sha, branch }),
-    });
-    if (!res.ok) {
-      const data = await res.json();
-      throw new Error(data.message || `HTTP ${res.status}`);
-    }
-  }
-
-  async function listAllRepoFiles(owner, repo, branch, token) {
-    const url = `https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
-    const res = await fetch(url, { headers: ghHeaders(token) });
-    if (!res.ok) return [];
-    const data = await res.json();
-    if (!data.tree) return [];
-    return data.tree.filter((item) => item.type === "blob").map((item) => item.path);
-  }
-
-  const MAX_FILE_BYTES = 1024 * 1024; // ~1MB — Contents API practical limit
-
-  // If every entry shares the same first path segment (e.g. selecting a
-  // folder named "cdkp-app" wraps everything as "cdkp-app/..."), strip it —
-  // otherwise files land one level deeper than intended, and things like
-  // .github/workflows/*.yml stop being recognized by GitHub Actions.
-  function stripCommonLeadingFolder(entries) {
-    if (entries.length === 0) return entries;
-    const firstSegments = entries.map((e) => e.path.split("/")[0]);
-    const allSame = firstSegments.every((s) => s === firstSegments[0]);
-    const allHaveSubpath = entries.every((e) => e.path.includes("/"));
-    if (allSame && allHaveSubpath) {
-      return entries.map((e) => ({ ...e, path: e.path.substring(firstSegments[0].length + 1) }));
-    }
-    return entries;
-  }
-
-  // Shared push routine: entries = [{ path, base64 }]
-  async function pushEntries(entries, { owner, repo, branch, token, commitMessage, deleteExtra, stripLeading }) {
-    if (stripLeading) entries = stripCommonLeadingFolder(entries);
-
-    if (entries.length === 0) {
-      log("No files found to push.", "err");
-      return;
-    }
-
-    log(`${entries.length} files found. Starting push...`, "info");
-    const pushedPaths = [];
-
-    for (const entry of entries) {
-      const sizeBytes = Math.ceil((entry.base64.length * 3) / 4);
-      if (sizeBytes > MAX_FILE_BYTES) {
-        log(`⏭️ Skipped (larger than 1MB): ${entry.path}`, "warn");
-        continue;
-      }
-      try {
-        const sha = await getFileSha(owner, repo, branch, entry.path, token);
-        await putFile(owner, repo, branch, entry.path, entry.base64, commitMessage, token, sha);
-        pushedPaths.push(entry.path);
-        log(`✅ ${sha ? "Updated" : "Created"}: ${entry.path}`, "ok");
-      } catch (err) {
-        log(`❌ Failed: ${entry.path} — ${err.message}`, "err");
-      }
-    }
-
-    if (deleteExtra) {
-      log("Checking the repo's current files for deletion...", "info");
-      const existingPaths = await listAllRepoFiles(owner, repo, branch, token);
-      const toDelete = existingPaths.filter((p) => !pushedPaths.includes(p));
-
-      if (toDelete.length > 0) {
-        const preview = toDelete.slice(0, 15).join("\n") + (toDelete.length > 15 ? `\n...aur ${toDelete.length - 15} aur` : "");
-        const confirmed = window.confirm(
-          `Yeh ${toDelete.length} file(s) permanently DELETE ho jayengi:\n\n${preview}\n\nJaari rakhein?`
-        );
-        if (!confirmed) {
-          log("Deletion cancelled — everything else is already done.", "warn");
-          return;
-        }
-      }
-
-      for (const p of toDelete) {
-        try {
-          const sha = await getFileSha(owner, repo, branch, p, token);
-          if (sha) {
-            await deleteFile(owner, repo, branch, p, `Remove ${p} via Repo Sync`, token, sha);
-            log(`🗑️ Deleted: ${p}`, "warn");
-          }
-        } catch (err) {
-          log(`❌ Delete failed: ${p} — ${err.message}`, "err");
-        }
-      }
-    }
-
-    log("🎉 All done!", "ok");
-  }
-
-  function readFileAsBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        // result looks like "data:<mime>;base64,<data>"
-        const result = reader.result;
-        const base64 = result.substring(result.indexOf(",") + 1);
-        resolve(base64);
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
-  }
-
-  async function pushZip() {
-    const { token, owner, repo, branch, commitMessage, deleteExtra, stripLeading } = getCommonFields();
-    const fileInput = document.getElementById("zipFile");
-    if (!fileInput.files.length) {
-      log("A zip file is required.", "err");
-      return;
-    }
-
-    const file = fileInput.files[0];
-    log(`Parsing zip file: ${file.name}...`, "info");
-    const zip = await JSZip.loadAsync(file);
-    const zipEntries = Object.values(zip.files).filter((e) => !e.dir);
-
-    const entries = [];
-    for (const e of zipEntries) {
-      const base64 = await e.async("base64");
-      entries.push({ path: e.name, base64 });
-    }
-
-    await pushEntries(entries, { owner, repo, branch, token, commitMessage, deleteExtra, stripLeading });
-  }
-
-  async function pushFilesOrFolder() {
-    const { token, owner, repo, branch, commitMessage, deleteExtra, stripLeading } = getCommonFields();
-    const folderFiles = Array.from(document.getElementById("folderFiles").files);
-    const looseFiles = Array.from(document.getElementById("looseFiles").files);
-
-    if (folderFiles.length === 0 && looseFiles.length === 0) {
-      log("No folder or file was selected.", "err");
-      return;
-    }
-
-    const entries = [];
-    for (const f of folderFiles) {
-      const base64 = await readFileAsBase64(f);
-      entries.push({ path: f.webkitRelativePath || f.name, base64 });
-    }
-    for (const f of looseFiles) {
-      const base64 = await readFileAsBase64(f);
-      entries.push({ path: f.name, base64 });
-    }
-
-    await pushEntries(entries, { owner, repo, branch, token, commitMessage, deleteExtra, stripLeading });
-  }
-
-  async function pushSingleFile() {
-    const { token, owner, repo, branch, commitMessage } = getCommonFields();
-    const filePath = document.getElementById("filePath").value.trim();
-    const content = document.getElementById("fileContent").value;
-
-    if (!filePath || !content) {
-      log("File path and content are required.", "err");
-      return;
-    }
-
-    const base64 = btoa(unescape(encodeURIComponent(content)));
-    try {
-      const sha = await getFileSha(owner, repo, branch, filePath, token);
-      await putFile(owner, repo, branch, filePath, base64, commitMessage, token, sha);
-      log(`✅ ${sha ? "Updated" : "Created"}: ${filePath}`, "ok");
-      log("🎉 All done!", "ok");
-    } catch (err) {
-      log(`❌ Failed: ${err.message}`, "err");
-    }
-  }
-
-  function getCommonFields() {
-    return {
-      token: document.getElementById("token").value.trim(),
-      owner: document.getElementById("owner").value.trim(),
-      repo: document.getElementById("repo").value.trim(),
-      branch: document.getElementById("branch").value.trim() || "main",
-      commitMessage: document.getElementById("commitMessage").value.trim() || "Update via Repo Sync",
-      deleteExtra: document.getElementById("deleteExtra").checked,
-      stripLeading: document.getElementById("stripLeading").checked,
-    };
-  }
-
-  document.getElementById("pushBtn").addEventListener("click", async () => {
-    const { token, owner, repo } = getCommonFields();
-    if (!token || !owner || !repo) {
-      clearLog();
-      log("Token, owner, and repo are required.", "err");
-      return;
-    }
-
-    clearLog();
-    const btn = document.getElementById("pushBtn");
-    btn.disabled = true;
-    btn.textContent = "Pushing...";
-    try {
-      if (currentMode === "zip") await pushZip();
-      else if (currentMode === "files") await pushFilesOrFolder();
-      else await pushSingleFile();
-    } catch (err) {
-      log("❌ Unexpected error: " + err.message, "err");
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Push to GitHub";
-    }
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
   });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch (e) {
+    data = null;
+  }
+  if (!res.ok) {
+    const err = new Error(ghErrorMessage(res.status, data));
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+async function getDefaultBranch(token, owner, repo) {
+  const r = await gh(token, "GET", "/repos/" + owner + "/" + repo);
+  return r.default_branch || "main";
+}
+
+async function getBranchCommit(token, owner, repo, branch) {
+  try {
+    const r = await gh(token, "GET", "/repos/" + owner + "/" + repo + "/git/ref/heads/" + encodeURIComponent(branch));
+    return r.object && r.object.sha ? r.object.sha : null;
+  } catch (e) {
+    if (e.status === 404) return null; // branch (or repo) has no commits yet
+    throw e;
+  }
+}
+
+// Returns { files: { path: { sha, size } }, sha } — empty when no commit yet.
+async function getTreeMap(token, owner, repo, branch) {
+  const r = await gh(token, "GET", "/repos/" + owner + "/" + repo + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1");
+  const files = {};
+  for (const e of r.tree || []) {
+    if (e.type === "blob") files[e.path] = { sha: e.sha, size: e.size || 0 };
+  }
+  return { files, sha: r.sha, truncated: !!r.truncated };
+}
+
+async function getManifest(token, owner, repo, branch) {
+  try {
+    const r = await gh(token, "GET", "/repos/" + owner + "/" + repo + "/contents/" + encPath(MANIFEST_PATH) + "?ref=" + encodeURIComponent(branch));
+    if (r && r.type === "file" && r.content) {
+      const m = JSON.parse(b64ToUtf8(r.content));
+      if (m && Array.isArray(m.files)) return m.files.filter((x) => typeof x === "string");
+    }
+  } catch (e) {
+    // No manifest yet (first sync) or unreadable — nothing managed so far.
+  }
+  return [];
+}
+
+// The core sync. opts:
+//   { token, owner, repo, branch, message, entries, syncMode, deleteList,
+//     dryRun, confirmDelete, log }
+// entries: [{ path, base64 }]. deleteList: [path, ...] (explicit deletes).
+// syncMode: "update" (add/update only) or "full" (also delete manifest files
+// missing from the bundle). confirmDelete: async fn(list) => boolean.
+// Returns { added, updated, unchanged, deleted, skipped, manifestAfter,
+//           commitSha, commitUrl, dryRun, aborted, nothingChanged }.
+async function executeSync(opts) {
+  const log = opts.log || (() => {});
+  const token = opts.token;
+  const owner = opts.owner;
+  const repo = opts.repo;
+  let branch = opts.branch || "";
+  const message = opts.message || "Update via Repo Sync";
+  const syncMode = opts.syncMode === "full" ? "full" : "update";
+  const dryRun = !!opts.dryRun;
+  const confirmDelete = opts.confirmDelete || (async () => true);
+
+  if (!token || !owner || !repo) throw new Error("Token, owner, and repo are required.");
+
+  // Validate + prepare entries. A bad path aborts the whole sync before
+  // anything is written. An oversized file is skipped — and any skip means
+  // the delete phase is skipped entirely (never delete on partial input).
+  const entries = opts.entries || [];
+  const deleteList = (opts.deleteList || []).filter((p) => typeof p === "string" && p);
+  if (entries.length === 0 && deleteList.length === 0) {
+    throw new Error("No files found to push.");
+  }
+  if (entries.length > MAX_SYNC_FILES) {
+    throw new Error("Too many files in one sync (max " + MAX_SYNC_FILES + "). Split the bundle.");
+  }
+  const seen = {};
+  const prepared = [];
+  const skipped = [];
+  let hasFailure = false;
+  let total = 0;
+  for (const e of entries) {
+    const perr = checkPath(e.path);
+    if (perr) throw new Error(perr);
+    if (seen[e.path]) throw new Error("Duplicate path in bundle: " + e.path);
+    seen[e.path] = true;
+    let bytes;
+    try {
+      bytes = b64ToBytes(e.base64 || "");
+    } catch (err) {
+      hasFailure = true;
+      skipped.push({ path: e.path, reason: "could not decode content" });
+      continue;
+    }
+    if (bytes.length > MAX_DATA_API_BYTES) {
+      hasFailure = true;
+      skipped.push({ path: e.path, reason: "larger than 5 MB" });
+      continue;
+    }
+    total += bytes.length;
+    prepared.push({ path: e.path, bytes });
+  }
+  if (total > MAX_SYNC_BYTES) {
+    throw new Error("Bundle is too big in total (max 20 MB). Split it into two syncs.");
+  }
+  const badDeletes = deleteList.map((p) => ({ p, err: checkPath(p) })).filter((x) => x.err);
+  if (badDeletes.length > 0) throw new Error(badDeletes[0].err);
+
+  if (!branch) branch = await getDefaultBranch(token, owner, repo);
+  const parentCommit = await getBranchCommit(token, owner, repo, branch);
+  const tree = parentCommit ? await getTreeMap(token, owner, repo, branch) : { files: {}, sha: null };
+  const manifest = await getManifest(token, owner, repo, branch);
+
+  // Classify added / updated / unchanged by real git blob SHA.
+  const added = [];
+  const updated = [];
+  const unchanged = [];
+  for (const p of prepared) {
+    const cur = tree.files[p.path];
+    if (!cur) {
+      added.push(p.path);
+      continue;
+    }
+    const sha = await gitBlobSha(p.bytes);
+    if (sha !== null && sha === cur.sha) unchanged.push(p.path);
+    else updated.push(p.path);
+  }
+
+  // Deletions are computed from the MANIFEST (the intended set) and the
+  // explicit delete list — NEVER from which files happened to upload.
+  // A skipped/failed file blocks the whole delete phase.
+  let deleted = [];
+  if (!hasFailure) {
+    const delSet = {};
+    for (const p of deleteList) {
+      if (p !== MANIFEST_PATH && tree.files[p]) delSet[p] = true;
+    }
+    if (syncMode === "full") {
+      for (const p of manifest) {
+        if (!seen[p] && tree.files[p]) delSet[p] = true;
+      }
+    }
+    deleted = Object.keys(delSet).sort();
+  } else if (deleteList.length > 0 || syncMode === "full") {
+    log("Skipping deletions: a file failed or was skipped, so nothing will be deleted this time.", "warn");
+  }
+
+  // New manifest = old managed files + bundle files, minus what we delete.
+  const manifestSet = {};
+  for (const p of manifest) manifestSet[p] = true;
+  for (const p of prepared) manifestSet[p.path] = true;
+  for (const p of deleted) delete manifestSet[p];
+  const manifestAfter = Object.keys(manifestSet).sort();
+  const manifestChanged = JSON.stringify(manifestAfter) !== JSON.stringify([...manifest].sort());
+
+  const result = {
+    owner,
+    repo,
+    branch,
+    added: [...added].sort(),
+    updated: [...updated].sort(),
+    unchanged: [...unchanged].sort(),
+    deleted,
+    skipped,
+    manifestAfter,
+    commitSha: null,
+    commitUrl: null,
+    dryRun,
+    aborted: false,
+    nothingChanged: false,
+  };
+
+  if (dryRun) return result;
+  if (added.length === 0 && updated.length === 0 && deleted.length === 0 && !manifestChanged) {
+    result.nothingChanged = true;
+    return result;
+  }
+
+  // Confirm deletions BEFORE writing anything.
+  if (deleted.length > 0) {
+    const ok = await confirmDelete(deleted);
+    if (!ok) {
+      result.aborted = true;
+      return result;
+    }
+  }
+
+  // One commit: blobs → tree (base_tree + sha:null deletions) → commit → ref.
+  const treeEntries = [];
+  for (const p of prepared) {
+    if (added.includes(p.path) || updated.includes(p.path)) {
+      const b = await gh(token, "POST", "/repos/" + owner + "/" + repo + "/git/blobs", {
+        content: bytesToB64(p.bytes),
+        encoding: "base64",
+      });
+      treeEntries.push({ path: p.path, mode: "100644", type: "blob", sha: b.sha });
+    }
+  }
+  for (const p of deleted) {
+    treeEntries.push({ path: p, mode: "100644", type: "blob", sha: null });
+  }
+  if (manifestChanged) {
+    const manifestObj = { version: 1, updated: new Date().toISOString(), files: manifestAfter };
+    const mb = await gh(token, "POST", "/repos/" + owner + "/" + repo + "/git/blobs", {
+      content: utf8ToB64(JSON.stringify(manifestObj, null, 2) + "\n"),
+      encoding: "base64",
+    });
+    treeEntries.push({ path: MANIFEST_PATH, mode: "100644", type: "blob", sha: mb.sha });
+  }
+
+  const treeBody = { tree: treeEntries };
+  if (tree.sha) treeBody.base_tree = tree.sha;
+  const newTree = await gh(token, "POST", "/repos/" + owner + "/" + repo + "/git/trees", treeBody);
+  const commitBody = {
+    message:
+      message +
+      " (" +
+      added.length +
+      " added, " +
+      updated.length +
+      " updated, " +
+      deleted.length +
+      " deleted)",
+    tree: newTree.sha,
+  };
+  if (parentCommit) commitBody.parents = [parentCommit];
+  const commit = await gh(token, "POST", "/repos/" + owner + "/" + repo + "/git/commits", commitBody);
+  if (parentCommit) {
+    await gh(token, "PATCH", "/repos/" + owner + "/" + repo + "/git/refs/heads/" + encodeURIComponent(branch), {
+      sha: commit.sha,
+    });
+  } else {
+    // Empty repo / new branch: create the ref for the first time.
+    await gh(token, "POST", "/repos/" + owner + "/" + repo + "/git/refs", {
+      ref: "refs/heads/" + branch,
+      sha: commit.sha,
+    });
+  }
+  result.commitSha = commit.sha;
+  result.commitUrl = "https://github.com/" + owner + "/" + repo + "/commit/" + commit.sha;
+  return result;
+}
+// ================= SYNC ENGINE END =================
+
+const tabBtns = document.querySelectorAll(".tab-btn");
+const modeSections = {
+  zip: document.getElementById("mode-zip"),
+  files: document.getElementById("mode-files"),
+  single: document.getElementById("mode-single"),
+  paste: document.getElementById("mode-paste"),
+};
+const syncModeRow = document.getElementById("syncModeRow");
+const stripLeadingRow = document.getElementById("stripLeadingRow");
+let currentMode = "zip";
+let pendingSync = null; // { entries, deleteList } waiting for Confirm
+
+function getSyncMode() {
+  return document.querySelector('input[name="syncMode"]:checked').value;
+}
+
+function updateModeVisibility() {
+  syncModeRow.style.display = currentMode === "single" ? "none" : "block";
+  stripLeadingRow.style.display = currentMode === "single" || currentMode === "paste" ? "none" : "flex";
+  refreshBotPrompt();
+}
+
+tabBtns.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    tabBtns.forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentMode = btn.dataset.mode;
+    Object.entries(modeSections).forEach(([key, el]) => el.classList.toggle("active", key === currentMode));
+    hidePreview();
+    updateModeVisibility();
+  });
+});
+document.querySelectorAll('input[name="syncMode"]').forEach((r) => {
+  r.addEventListener("change", refreshBotPrompt);
+});
+
+// Live preview of selected files in "Files / Folder" mode
+const filePreview = document.getElementById("filePreview");
+function refreshFilePreview() {
+  const folderFiles = document.getElementById("folderFiles").files;
+  const looseFiles = document.getElementById("looseFiles").files;
+  const names = [
+    ...Array.from(folderFiles).map((f) => f.webkitRelativePath || f.name),
+    ...Array.from(looseFiles).map((f) => f.name),
+  ];
+  filePreview.textContent = names.length ? `${names.length} files: ` + names.join(", ") : "";
+}
+document.getElementById("folderFiles").addEventListener("change", refreshFilePreview);
+document.getElementById("looseFiles").addEventListener("change", refreshFilePreview);
+
+const logDiv = document.getElementById("log");
+function log(msg, type = "info") {
+  logDiv.classList.add("show");
+  const line = document.createElement("div");
+  line.className = "log-line log-" + type;
+  line.textContent = msg;
+  logDiv.appendChild(line);
+  logDiv.scrollTop = logDiv.scrollHeight;
+}
+function clearLog() {
+  logDiv.innerHTML = "";
+  logDiv.classList.remove("show");
+}
+
+// ---- Token save (opt-in, localStorage, default OFF) ----
+const tokenInput = document.getElementById("token");
+const saveTokenBox = document.getElementById("saveToken");
+try {
+  const saved = localStorage.getItem("pushap_token");
+  if (saved) {
+    tokenInput.value = saved;
+    saveTokenBox.checked = true;
+  }
+} catch (e) {}
+saveTokenBox.addEventListener("change", () => {
+  try {
+    if (saveTokenBox.checked && tokenInput.value.trim()) {
+      localStorage.setItem("pushap_token", tokenInput.value.trim());
+    } else if (!saveTokenBox.checked) {
+      localStorage.removeItem("pushap_token");
+    }
+  } catch (e) {}
+});
+tokenInput.addEventListener("input", () => {
+  try {
+    if (saveTokenBox.checked) localStorage.setItem("pushap_token", tokenInput.value.trim());
+  } catch (e) {}
+});
+document.getElementById("forgetTokenBtn").addEventListener("click", () => {
+  try {
+    localStorage.removeItem("pushap_token");
+  } catch (e) {}
+  tokenInput.value = "";
+  saveTokenBox.checked = false;
+  log("Saved token forgotten.", "info");
+});
+
+// ---- "Copy this prompt" helper — the prompt follows the sync mode ----
+function buildBotPrompt() {
+  const fence = "```";
+  const format =
+    fence +
+    'json\n{"files":[{"path":"index.html","content":"...full file content here..."},{"path":"assets/style.css","content":"..."}],"delete":[]}\n' +
+    fence;
+  if (getSyncMode() === "full") {
+    return (
+      "You are helping me update my GitHub repo. Output ALL the files for this project as ONE JSON code block and nothing else outside it. Use this exact format:\n\n" +
+      format +
+      "\n\nRules:\n" +
+      "1. Include EVERY file with its COMPLETE content. Do not shorten, summarise or use placeholders.\n" +
+      "2. Paths are relative to the project root, using / between folders, e.g. assets/style.css\n" +
+      '3. Text files: "encoding":"utf8" (or leave encoding out). Images or other binary files: "encoding":"base64" and put the base64 data in "content".\n' +
+      "4. Do not leave out any file that belongs in the project. Files that were in the last sync but are missing from your bundle will be DELETED from the repo.\n" +
+      '5. If a file should be deleted, put its path in the "delete" list instead of in "files".\n' +
+      "6. Do not put any explanation outside the code block."
+    );
+  }
+  return (
+    "You are helping me update my GitHub repo. Output ONLY the files that are new or changed as ONE JSON code block and nothing else outside it. Use this exact format:\n\n" +
+    format +
+    "\n\nRules:\n" +
+    "1. Include ONLY the files that are new or changed, each with its COMPLETE content. Do not shorten, summarise or use placeholders. Do NOT include files that did not change.\n" +
+    "2. Paths are relative to the project root, using / between folders, e.g. assets/style.css\n" +
+    '3. Text files: "encoding":"utf8" (or leave encoding out). Images or other binary files: "encoding":"base64" and put the base64 data in "content".\n' +
+      "4. Files not in your bundle are left untouched — nothing is deleted except the paths you list in \"delete\".\n" +
+      '5. If a file should be deleted, put its path in the "delete" list instead of in "files".\n' +
+      "6. Do not put any explanation outside the code block."
+  );
+}
+function refreshBotPrompt() {
+  const pre = document.getElementById("botPrompt");
+  if (pre) pre.textContent = buildBotPrompt();
+}
+document.getElementById("copyPromptBtn").addEventListener("click", () => {
+  const text = buildBotPrompt();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => log("Prompt copied — paste it to any bot.", "ok"))
+      .catch(() => log("Copy did not work — long-press the prompt above and copy it by hand.", "warn"));
+  } else {
+    log("Long-press the prompt above and copy it by hand.", "warn");
+  }
+});
+
+// ---- GitHub Contents API (single-file mode only) ----
+function ghHeaders(token) {
+  return {
+    Authorization: "Bearer " + token,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+}
+
+async function getFileSha(owner, repo, branch, path, token) {
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encPath(path)}?ref=${encodeURIComponent(branch)}`;
+  const res = await fetch(url, { headers: ghHeaders(token) });
+  if (res.status === 200) {
+    const data = await res.json();
+    return data.sha;
+  }
+  return null;
+}
+
+async function putFile(owner, repo, branch, path, base64Content, message, token, sha) {
+  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encPath(path)}`;
+  const body = { message, content: base64Content, branch };
+  if (sha) body.sha = sha;
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { ...ghHeaders(token), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+  return data;
+}
+
+const MAX_CONTENTS_BYTES = 1024 * 1024; // ~1MB — Contents API practical limit
+
+// If every entry shares the same first path segment (e.g. selecting a
+// folder named "cdkp-app" wraps everything as "cdkp-app/..."), strip it —
+// otherwise files land one level deeper than intended, and things like
+// .github/workflows/*.yml stop being recognized by GitHub Actions.
+function stripCommonLeadingFolder(entries) {
+  if (entries.length === 0) return entries;
+  const firstSegments = entries.map((e) => e.path.split("/")[0]);
+  const allSame = firstSegments.every((s) => s === firstSegments[0]);
+  const allHaveSubpath = entries.every((e) => e.path.includes("/"));
+  if (allSame && allHaveSubpath) {
+    return entries.map((e) => ({ ...e, path: e.path.substring(firstSegments[0].length + 1) }));
+  }
+  return entries;
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      const base64 = result.substring(result.indexOf(",") + 1);
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+// ---- Preview + confirm flow (zip / files / paste) ----
+const previewDiv = document.getElementById("preview");
+const confirmBtn = document.getElementById("confirmBtn");
+
+function hidePreview() {
+  previewDiv.innerHTML = "";
+  previewDiv.classList.remove("show");
+  confirmBtn.style.display = "none";
+  pendingSync = null;
+}
+
+function listHtml(items) {
+  if (!items.length) return "<li>none</li>";
+  return items.map((p) => "<li>" + p.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</li>").join("");
+}
+
+function renderPreview(r) {
+  let html = "";
+  html += '<p class="pv-add"><b>Will add (' + r.added.length + "):</b></p><ul>" + listHtml(r.added) + "</ul>";
+  html += '<p class="pv-upd"><b>Will update (' + r.updated.length + "):</b></p><ul>" + listHtml(r.updated) + "</ul>";
+  if (r.deleted.length) {
+    html += '<p class="pv-del"><b>Will DELETE (' + r.deleted.length + ") — check carefully:</b></p><ul>" + listHtml(r.deleted) + "</ul>";
+  } else {
+    html += '<p class="pv-del"><b>Will delete:</b> none</p>';
+  }
+  html += '<p class="pv-same"><b>Unchanged (' + r.unchanged.length + "):</b></p><ul>" + listHtml(r.unchanged) + "</ul>";
+  if (r.skipped.length) {
+    html +=
+      '<p class="pv-skip"><b>Skipped (' +
+      r.skipped.length +
+      ') — and because of that, NOTHING will be deleted this time:</b></p><ul>' +
+      r.skipped.map((s) => "<li>" + s.path.replace(/&/g, "&amp;").replace(/</g, "&lt;") + " — " + s.reason + "</li>").join("") +
+      "</ul>";
+  }
+  if (r.nothingChanged) html += "<p><b>Nothing would change.</b></p>";
+  previewDiv.innerHTML = html;
+  previewDiv.classList.add("show");
+  if (!r.nothingChanged) {
+    confirmBtn.textContent =
+      r.deleted.length > 0
+        ? "Confirm & Push — will delete " + r.deleted.length + " file(s)"
+        : "Confirm & Push";
+    confirmBtn.style.display = "block";
+  } else {
+    confirmBtn.style.display = "none";
+  }
+}
+
+function getCommonFields() {
+  return {
+    token: document.getElementById("token").value.trim(),
+    owner: document.getElementById("owner").value.trim(),
+    repo: document.getElementById("repo").value.trim(),
+    branch: document.getElementById("branch").value.trim() || "main",
+    commitMessage: document.getElementById("commitMessage").value.trim() || "Update via Repo Sync",
+    syncMode: getSyncMode(),
+    stripLeading: document.getElementById("stripLeading").checked,
+  };
+}
+
+async function runPreview(entries, deleteList) {
+  const f = getCommonFields();
+  if (!f.token || !f.owner || !f.repo) {
+    log("Token, owner, and repo are required.", "err");
+    return;
+  }
+  let list = entries;
+  if (f.stripLeading && currentMode !== "paste") list = stripCommonLeadingFolder(entries);
+  if (list.length === 0 && deleteList.length === 0) {
+    log("No files found to push.", "err");
+    return;
+  }
+  pendingSync = { entries: list, deleteList };
+  const btn = document.getElementById("pushBtn");
+  btn.disabled = true;
+  btn.textContent = "Checking...";
+  try {
+    const r = await executeSync({
+      token: f.token,
+      owner: f.owner,
+      repo: f.repo,
+      branch: f.branch,
+      message: f.commitMessage,
+      entries: list,
+      syncMode: f.syncMode,
+      deleteList,
+      dryRun: true,
+      log,
+    });
+    renderPreview(r);
+    log("Preview ready — check the lists, then press Confirm & Push.", "info");
+  } catch (err) {
+    hidePreview();
+    log("❌ Preview failed: " + err.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Push to GitHub";
+  }
+}
+
+confirmBtn.addEventListener("click", async () => {
+  if (!pendingSync) return;
+  const f = getCommonFields();
+  confirmBtn.disabled = true;
+  confirmBtn.textContent = "Pushing...";
+  try {
+    const r = await executeSync({
+      token: f.token,
+      owner: f.owner,
+      repo: f.repo,
+      branch: f.branch,
+      message: f.commitMessage,
+      entries: pendingSync.entries,
+      syncMode: f.syncMode,
+      deleteList: pendingSync.deleteList,
+      dryRun: false,
+      log,
+      confirmDelete: async (list) => {
+        const preview = list.slice(0, 15).join("\n") + (list.length > 15 ? `\n...aur ${list.length - 15} aur` : "");
+        return window.confirm(`Yeh ${list.length} file(s) permanently DELETE ho jayengi:\n\n${preview}\n\nJaari rakhein?`);
+      },
+    });
+    hidePreview();
+    if (r.aborted) {
+      log("Deletion cancelled — nothing was written.", "warn");
+      return;
+    }
+    if (r.nothingChanged) {
+      log("Nothing changed — no commit made.", "info");
+      return;
+    }
+    for (const p of r.added) log(`✅ Created: ${p}`, "ok");
+    for (const p of r.updated) log(`✅ Updated: ${p}`, "ok");
+    for (const p of r.deleted) log(`🗑️ Deleted: ${p}`, "warn");
+    for (const s of r.skipped) log(`⏭️ Skipped: ${s.path} — ${s.reason}`, "warn");
+    if (r.commitUrl) log("🔗 Commit: " + r.commitUrl, "info");
+    log("🎉 All done — one commit!", "ok");
+  } catch (err) {
+    log("❌ Push failed: " + err.message, "err");
+  } finally {
+    confirmBtn.disabled = false;
+    confirmBtn.textContent = "Confirm & Push";
+  }
+});
+
+// ---- Mode gatherers ----
+async function pushZip() {
+  const fileInput = document.getElementById("zipFile");
+  if (!fileInput.files.length) {
+    log("A zip file is required.", "err");
+    return;
+  }
+  const file = fileInput.files[0];
+  log(`Parsing zip file: ${file.name}...`, "info");
+  const zip = await JSZip.loadAsync(file);
+  const zipEntries = Object.values(zip.files).filter(
+    (e) => !e.dir && !e.name.startsWith("__MACOSX/") && !e.name.endsWith(".DS_Store")
+  );
+  const entries = [];
+  for (const e of zipEntries) {
+    const base64 = await e.async("base64");
+    entries.push({ path: e.name, base64 });
+  }
+  await runPreview(entries, []);
+}
+
+async function pushFilesOrFolder() {
+  const folderFiles = Array.from(document.getElementById("folderFiles").files);
+  const looseFiles = Array.from(document.getElementById("looseFiles").files);
+  if (folderFiles.length === 0 && looseFiles.length === 0) {
+    log("No folder or file was selected.", "err");
+    return;
+  }
+  const entries = [];
+  for (const f of folderFiles) {
+    const base64 = await readFileAsBase64(f);
+    entries.push({ path: f.webkitRelativePath || f.name, base64 });
+  }
+  for (const f of looseFiles) {
+    const base64 = await readFileAsBase64(f);
+    entries.push({ path: f.name, base64 });
+  }
+  await runPreview(entries, []);
+}
+
+function parsePasteBundle() {
+  let raw = document.getElementById("pasteJson").value.trim();
+  if (!raw) throw new Error("Paste the JSON bundle first.");
+  const fence = "```";
+  if (raw.indexOf(fence) === 0) {
+    raw = raw.slice(3);
+    const nl = raw.indexOf("\n");
+    if (nl >= 0) raw = raw.slice(nl + 1);
+  }
+  raw = raw.trim();
+  if (raw.slice(-3) === fence) raw = raw.slice(0, -3).trim();
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    throw new Error("That is not valid JSON: " + e.message);
+  }
+  const list = Array.isArray(data) ? data : data.files;
+  const deleteList = Array.isArray(data) && !Array.isArray(data) ? [] : (data.delete || []);
+  if ((!Array.isArray(list) || list.length === 0) && deleteList.length === 0) {
+    throw new Error('No files found. Expected {"files":[{"path":"...","content":"..."}],"delete":[]}');
+  }
+  const entries = [];
+  for (const item of list || []) {
+    if (!item || typeof item.path !== "string" || typeof item.content !== "string") continue;
+    const encoding = item.encoding === "base64" ? "base64" : "utf8";
+    const base64 = encoding === "base64" ? item.content.replace(/\s/g, "") : utf8ToB64(item.content);
+    entries.push({ path: item.path, base64 });
+  }
+  return { entries, deleteList: deleteList.filter((p) => typeof p === "string") };
+}
+
+async function pushPaste() {
+  let parsed;
+  try {
+    parsed = parsePasteBundle();
+  } catch (err) {
+    log("❌ " + err.message, "err");
+    return;
+  }
+  await runPreview(parsed.entries, parsed.deleteList);
+}
+
+async function pushSingleFile() {
+  const { token, owner, repo, branch, commitMessage } = getCommonFields();
+  const filePath = document.getElementById("filePath").value.trim();
+  const content = document.getElementById("fileContent").value;
+  if (!filePath || !content) {
+    log("File path and content are required.", "err");
+    return;
+  }
+  const bytes = new TextEncoder().encode(content).length;
+  if (bytes > MAX_CONTENTS_BYTES) {
+    log("❌ Single file is larger than ~1 MB. Use Zip, Files or Paste JSON mode instead (up to 5 MB per file).", "err");
+    return;
+  }
+  const base64 = btoa(unescape(encodeURIComponent(content)));
+  try {
+    const sha = await getFileSha(owner, repo, branch, filePath, token);
+    await putFile(owner, repo, branch, filePath, base64, commitMessage, token, sha);
+    log(`✅ ${sha ? "Updated" : "Created"}: ${filePath}`, "ok");
+    log("🎉 All done!", "ok");
+  } catch (err) {
+    log(`❌ Failed: ${err.message}`, "err");
+  }
+}
+
+document.getElementById("pushBtn").addEventListener("click", async () => {
+  const { token, owner, repo } = getCommonFields();
+  if (!token || !owner || !repo) {
+    clearLog();
+    log("Token, owner, and repo are required.", "err");
+    return;
+  }
+  clearLog();
+  hidePreview();
+  const btn = document.getElementById("pushBtn");
+  btn.disabled = true;
+  btn.textContent = "Working...";
+  try {
+    if (currentMode === "zip") await pushZip();
+    else if (currentMode === "files") await pushFilesOrFolder();
+    else if (currentMode === "paste") await pushPaste();
+    else await pushSingleFile();
+  } catch (err) {
+    log("❌ Unexpected error: " + err.message, "err");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Push to GitHub";
+  }
+});
+
+updateModeVisibility();
 </script>
 </body>
 </html>
